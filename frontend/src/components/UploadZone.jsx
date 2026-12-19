@@ -1,7 +1,8 @@
 import React, { useCallback, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { UploadCloud, Loader2 } from "lucide-react";
 
-const ACCEPT = ["jpg", "jpeg", "png", "webp"];
+const ACCEPT = ["JPEG", "PNG"];
 
 export const UploadZone = ({ onFile, uploading, maxSizeMB = 25, error }) => {
   const [dragging, setDragging] = useState(false);
@@ -18,7 +19,7 @@ export const UploadZone = ({ onFile, uploading, maxSizeMB = 25, error }) => {
   return (
     <div
       className={[
-        "relative rounded-2xl border-2 border-dashed transition-colors duration-200 cursor-pointer",
+        "relative rounded-2xl border-2 border-dashed transition-colors duration-200",
         "flex flex-col items-center justify-center text-center px-6 py-16 sm:py-24",
         dragging ? "border-sky-600 bg-sky-50" : "border-slate-300 bg-white hover:border-sky-400 hover:bg-slate-50",
       ].join(" ")}
@@ -32,15 +33,17 @@ export const UploadZone = ({ onFile, uploading, maxSizeMB = 25, error }) => {
         setDragging(false);
         handleFiles(e.dataTransfer.files);
       }}
-      onClick={() => !uploading && inputRef.current?.click()}
       data-testid="upload-zone"
     >
       <input
         ref={inputRef}
         type="file"
-        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
         className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = "";
+        }}
         data-testid="upload-input"
       />
 
@@ -53,12 +56,15 @@ export const UploadZone = ({ onFile, uploading, maxSizeMB = 25, error }) => {
       </div>
 
       <h3 className="font-heading text-xl sm:text-2xl font-semibold text-slate-900">
-        {uploading ? "Uploading your image…" : "Upload Your Image"}
+        {uploading ? "Reading your image…" : "Select an Image"}
       </h3>
       <p className="mt-2 text-base text-slate-500 max-w-md">
-        Drag and drop your image here or browse your computer.
+        Drag and drop a file here or choose one from your device.
       </p>
 
+      <Button className="mt-5 bg-sky-600 hover:bg-sky-700" onClick={() => inputRef.current?.click()}>
+        Choose Image
+      </Button>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
         {ACCEPT.map((f) => (
           <span
@@ -72,7 +78,7 @@ export const UploadZone = ({ onFile, uploading, maxSizeMB = 25, error }) => {
       <p className="mt-4 text-xs text-slate-400">Maximum file size {maxSizeMB} MB</p>
 
       {error && (
-        <p className="mt-4 text-sm font-medium text-red-600" data-testid="upload-error">
+        <p role="alert" className="mt-4 text-sm font-medium text-red-600" data-testid="upload-error">
           {error}
         </p>
       )}

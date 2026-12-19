@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Printer, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export const Header = () => {
+export const Header = ({ onNewProject }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const onLanding = location.pathname === "/";
@@ -32,11 +32,11 @@ export const Header = () => {
         )}
 
         <Button
-          onClick={() => navigate("/app")}
+          onClick={onLanding ? () => navigate("/app") : onNewProject}
           className="rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium transition-colors"
           data-testid="header-cta"
         >
-          {onLanding ? "Upload Image" : "New Project"}
+          {onLanding ? "Choose Image" : "Clear Project"}
           <ArrowRight className="ml-1.5 h-4 w-4" />
         </Button>
       </div>

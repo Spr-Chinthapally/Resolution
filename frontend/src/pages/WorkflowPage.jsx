@@ -1,519 +1,212 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Wand2, Maximize, FlaskConical } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Comparison from "@/components/Comparison";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Header } from "@/components/Header";
-import { ProgressStepper } from "@/components/ProgressStepper";
 import { UploadZone } from "@/components/UploadZone";
 import { ImagePreview } from "@/components/ImagePreview";
-import { PrintTypeSelector } from "@/components/PrintTypeSelector";
 import { PrintSizeForm } from "@/components/PrintSizeForm";
-import { ViewingDistanceSelector } from "@/components/ViewingDistanceSelector";
-import { ResolutionAnalysis } from "@/components/ResolutionAnalysis";
-import { EnhancementModeSelector } from "@/components/EnhancementModeSelector";
-import { ProcessingProgress } from "@/components/ProcessingProgress";
-import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
-import { PrintReadinessCard } from "@/components/PrintReadinessCard";
 import { DownloadPanel } from "@/components/DownloadPanel";
-import { ErrorMessage } from "@/components/ErrorMessage";
-import { useProject } from "@/state/ProjectContext";
-import { fetchConfig, uploadImage, createProject } from "@/services/api";
-import { requestEnhancement, PROCESSING_STAGES } from "@/services/imageEnhancementService";
-import { computeAnalysis, aspectInfo } from "@/utils/printCalc";
-import { readImageMeta, generateEnhancedPreview, generatePrintPng, downloadBlobUrl } from "@/utils/image";
-import { formatNumber, unitLabel } from "@/utils/format";
+import { generatePrintPng, downloadBlobUrl, openImage } from "@/utils/image";
+import { formatNumber, formatBytes } from "@/utils/format";
 
-// Extract a clean, user-safe message — never raw upstream HTML/stack traces.
-const safeDetail = (e, fallback) => {
-  const d = e?.response?.data?.detail;
-  return typeof d === "string" && d.length < 160 ? d : fallback;
-};
-
-const FALLBACK_CONFIG = {
-  printTypes: [
-    { value: "billboard", label: "Billboard", desc: "Roadside & highway advertising" },
-    { value: "banner", label: "Banner", desc: "Vinyl banners & hanging displays" },
-    { value: "poster", label: "Poster", desc: "Indoor & retail posters" },
-    { value: "sign", label: "Sign", desc: "Storefront & wayfinding signage" },
-    { value: "trade_show", label: "Trade Show Display", desc: "Booths & backdrops" },
-    { value: "custom", label: "Custom", desc: "Any other large-format print" },
-  ],
-  units: [
-    { value: "in", label: "Inches" },
-    { value: "ft", label: "Feet" },
-    { value: "cm", label: "Centimeters" },
-    { value: "m", label: "Meters" },
-  ],
-  viewingDistances: [
-    { value: "auto", label: "Auto Recommended" },
-    { value: "close", label: "Close", hint: "Viewed within ~3 ft" },
-    { value: "medium", label: "Medium", hint: "Viewed ~3-10 ft" },
-    { value: "far", label: "Far", hint: "Viewed from >10 ft" },
-  ],
-  viewingDistancePPI: { close: 150, medium: 100, far: 50 },
-  printTypeDefaultDistance: { billboard: "far", banner: "medium", poster: "close", sign: "medium", trade_show: "medium", custom: "medium" },
-  unitToInches: { in: 1, ft: 12, cm: 0.393701, m: 39.3701 },
-  enhancementModes: [
-    { value: "print_accurate", label: "Print Accurate", desc: "Enhance resolution while preserving the original composition, colors, edges, and visual appearance." },
-    { value: "ai_artwork", label: "AI Artwork", desc: "Enhanced processing for AI-generated artwork and digital illustrations, with greater emphasis on textures, edges, and fine details." },
-  ],
-  maxFileSizeMB: 25,
-  supportedFormats: ["jpg", "jpeg", "png", "webp"],
-  mockEnhancement: true,
-};
-
-const STEP_HEADINGS = {
-  1: { title: "Upload Your Image", sub: "Start by adding the photo or artwork you want to print." },
-  2: { title: "What Are You Printing?", sub: "Choose a print type and enter your final physical size." },
-  3: { title: "Print Analysis", sub: "Here's the resolution required for your selected print size." },
-  4: { title: "Choose Enhancement Mode", sub: "Select how you'd like your image prepared for print." },
-  5: { title: "Your Print-Ready Result", sub: "Compare the original and enhanced versions, then download." },
-};
+const DEFAULT_SIZE = { printWidth: "", printHeight: "", printUnit: "ft", targetPpi: "" };
+const INCHES = { in: 1, ft: 12, cm: 1 / 2.54, m: 100 / 2.54 };
+const UNITS = [
+  { value: "in", label: "Inches" },
+  { value: "ft", label: "Feet" },
+  { value: "cm", label: "Centimeters" },
+  { value: "m", label: "Meters" },
+];
 
 export default function WorkflowPage() {
-  const navigate = useNavigate();
-  const { project, update, reset } = useProject();
-  const [config, setConfig] = useState(FALLBACK_CONFIG);
-  const [step, setStep] = useState(1);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState(null);
-  const [errors, setErrors] = useState({});
-  const [processing, setProcessing] = useState(false);
-  const [stageIndex, setStageIndex] = useState(0);
-  const [enhanceError, setEnhanceError] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [ai, setAi] = useState(false);
+  const [source, setSource] = useState(null);
+  const [size, setSize] = useState(DEFAULT_SIZE);
+  const [fitMode, setFitMode] = useState("fit_entire");
+  const [loading, setLoading] = useState(false);
+  const [inputError, setInputError] = useState(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState(null);
-  const [zoom, setZoom] = useState("fit");
-  const intervalRef = useRef(null);
+  const sourceUrl = useRef(null);
+  const exportUrl = useRef(null);
+  const exportTimer = useRef(null);
+  const revision = useRef(0);
 
-  useEffect(() => {
-    fetchConfig().then(setConfig).catch(() => setConfig(FALLBACK_CONFIG));
-    return () => clearInterval(intervalRef.current);
+  const releaseExport = useCallback(() => {
+    clearTimeout(exportTimer.current);
+    if (exportUrl.current) URL.revokeObjectURL(exportUrl.current);
+    exportUrl.current = null;
   }, []);
 
-  // Live analysis for step 3 display
-  const liveAnalysis = useMemo(() => {
-    const w = parseFloat(project.printWidth);
-    const h = parseFloat(project.printHeight);
-    if (!project.imageWidth || !w || !h || w <= 0 || h <= 0) return null;
-    return computeAnalysis(config, {
-      imageWidth: project.imageWidth,
-      imageHeight: project.imageHeight,
-      printWidth: w,
-      printHeight: h,
-      printUnit: project.printUnit,
-      printType: project.printType,
-      viewingDistance: project.viewingDistance,
-    });
-  }, [config, project.imageWidth, project.imageHeight, project.printWidth, project.printHeight, project.printUnit, project.printType, project.viewingDistance]);
+  const releaseImage = useCallback(() => {
+    revision.current += 1;
+    if (sourceUrl.current) URL.revokeObjectURL(sourceUrl.current);
+    sourceUrl.current = null;
+    releaseExport();
+  }, [releaseExport]);
 
-  const analyzedProject = useMemo(() => ({ ...project, ...(liveAnalysis || {}) }), [project, liveAnalysis]);
+  useEffect(() => releaseImage, [releaseImage]);
 
-  const aspect = useMemo(
-    () => aspectInfo(project.imageWidth, project.imageHeight, parseFloat(project.printWidth), parseFloat(project.printHeight)),
-    [project.imageWidth, project.imageHeight, project.printWidth, project.printHeight]
-  );
-
-  // Keep fit mode in sync with aspect-ratio compatibility.
-  // Compatible → "native" (no cropping). Mismatch → require an explicit choice.
-  useEffect(() => {
-    if (aspect && !aspect.match) {
-      update({
-        aspectRatioStatus: "mismatch",
-        fitMode: project.fitMode === "crop_fill" || project.fitMode === "fit_entire" ? project.fitMode : null,
-      });
-    } else {
-      update({ aspectRatioStatus: aspect ? "compatible" : null, fitMode: "native" });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aspect, update]);
-
-  const mockEnhancement = config.mockEnhancement !== false;
-
-  // ---- Step 1: upload ----
-  const handleFile = async (file) => {
-    setUploadError(null);
-    const ext = (file.name.split(".").pop() || "").toLowerCase();
-    if (!config.supportedFormats.includes(ext)) {
-      setUploadError("Unsupported file type. Please use JPG, PNG or WEBP.");
-      return;
-    }
-    if (file.size > config.maxFileSizeMB * 1024 * 1024) {
-      setUploadError(`File too large. Maximum ${config.maxFileSizeMB} MB.`);
-      return;
-    }
-    setUploading(true);
-    try {
-      const meta = await readImageMeta(file);
-      const res = await uploadImage(file, meta.width, meta.height);
-      update({
-        uploadedFile: file,
-        localPreviewUrl: meta.objectUrl,
-        fileId: res.fileId,
-        uploadedImageUrl: res.uploadedImageUrl,
-        filename: res.filename,
-        fileSize: res.fileSize,
-        imageWidth: res.imageWidth,
-        imageHeight: res.imageHeight,
-        imageFormat: res.imageFormat,
-      });
-      toast.success("Image uploaded");
-    } catch (e) {
-      setUploadError(safeDetail(e, "Upload failed. Please try again."));
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const validateSize = () => {
-    const next = {};
-    const w = parseFloat(project.printWidth);
-    const h = parseFloat(project.printHeight);
-    if (!project.printWidth || isNaN(w) || w <= 0) next.width = "Enter a valid width greater than zero.";
-    if (!project.printHeight || isNaN(h) || h <= 0) next.height = "Enter a valid height greater than zero.";
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
-
-  const goNext = () => {
-    if (step === 2 && !validateSize()) return;
-    if (step === 3 && aspect && !aspect.match && !project.fitMode) {
-      toast.error("Choose how to fit your image before continuing.");
-      return;
-    }
-    setStep((s) => Math.min(5, s + 1));
-  };
-  const goBack = () => setStep((s) => Math.max(1, s - 1));
-
-  // ---- Step 4: enhance ----
-  const runEnhance = async () => {
-    setEnhanceError(null);
+  function clearImage() {
+    releaseImage();
+    setStats(null);
+    setSource(null);
+    setSize(DEFAULT_SIZE);
+    setFitMode("fit_entire");
+    setLoading(false);
+    setDownloading(false);
+    setInputError(null);
     setDownloadError(null);
-    setProcessing(true);
-    setStageIndex(0);
+  }
 
-    // simulate visible stage progression
-    intervalRef.current = setInterval(() => {
-      setStageIndex((i) => (i < PROCESSING_STAGES.length - 2 ? i + 1 : i));
-    }, 650);
-
+  async function selectImage(file) {
+    clearImage();
+    const selection = revision.current;
+    setLoading(true);
     try {
-      const proj = await createProject({
-        uploadedImageUrl: project.uploadedImageUrl,
-        filename: project.filename,
-        fileSize: project.fileSize,
-        imageWidth: project.imageWidth,
-        imageHeight: project.imageHeight,
-        imageFormat: project.imageFormat,
-        printType: project.printType,
-        printWidth: parseFloat(project.printWidth),
-        printHeight: parseFloat(project.printHeight),
-        printUnit: project.printUnit,
-        viewingDistance: project.viewingDistance,
-        fitMode: project.fitMode,
+      const image = await openImage(file, (url) => {
+        if (selection !== revision.current) {
+          URL.revokeObjectURL(url);
+          return false;
+        }
+        sourceUrl.current = url;
+        return true;
       });
-
-      const enhanced = await requestEnhancement(proj.id, project.enhancementMode);
-
-      // Browser-side DEMO preview (mock only). Capped for performance — its REAL
-      // rendered dimensions are the honest "actual output" for the demo.
-      const preview = await generateEnhancedPreview(project.localPreviewUrl, {
-        scale: Math.max(1.4, proj.requiredEnlargement || 2),
-        mode: project.enhancementMode,
-      });
-
-      clearInterval(intervalRef.current);
-      setStageIndex(PROCESSING_STAGES.length - 1);
-
-      // Actual output: from the real service when connected, otherwise from the
-      // demo preview's true pixel dimensions. Never the requested target.
-      const actualW = enhanced.actualOutputWidth ?? preview.width;
-      const actualH = enhanced.actualOutputHeight ?? preview.height;
-
-      update({
-        projectId: proj.id,
-        targetPPI: proj.targetPPI,
-        effectivePPI: proj.effectivePPI,
-        requiredPixelWidth: proj.requiredPixelWidth,
-        requiredPixelHeight: proj.requiredPixelHeight,
-        requiredEnlargement: proj.requiredEnlargement,
-        sourceQuality: proj.sourceQuality,
-        processingStatus: enhanced.processingStatus || "completed",
-        jobId: enhanced.jobId,
-        mock: enhanced.mock !== false && mockEnhancement,
-        enhancedImageUrl: enhanced.enhancedImageUrl,
-        enhancedPreviewUrl: preview.blobUrl,
-        targetOutputWidth: proj.requiredPixelWidth,
-        targetOutputHeight: proj.requiredPixelHeight,
-        actualOutputWidth: actualW,
-        actualOutputHeight: actualH,
-        outputFormat: enhanced.outputFormat || "png",
-      });
-
-      setTimeout(() => {
-        setProcessing(false);
-        setStep(5);
-      }, 550);
-    } catch (e) {
-      clearInterval(intervalRef.current);
-      setProcessing(false);
-      setEnhanceError(safeDetail(e, "Enhancement request failed. Please try again."));
-    }
-  };
-
-  const handleDownload = async () => {
-    setDownloadError(null);
-    setDownloading(true);
-    try {
-      const blob = await generatePrintPng(project.localPreviewUrl, {
-        width: project.requiredPixelWidth,
-        height: project.requiredPixelHeight,
-        fitMode: project.fitMode,
-      });
-      const blobUrl = URL.createObjectURL(blob);
-      const base = (project.filename || "image").replace(/\.[^.]+$/, "");
-      try {
-        downloadBlobUrl(blobUrl, `${base}_largeprint.png`);
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
-      }
-      toast.success("Download started");
+      if (selection === revision.current) setSource({ ...image, file });
     } catch (error) {
-      setDownloadError(error.message || "PNG export failed. Please try again.");
+      if (selection === revision.current) {
+        releaseImage();
+        setLoading(false);
+        setInputError(error.message);
+      }
     } finally {
-      setDownloading(false);
+      if (selection === revision.current) setLoading(false);
     }
-  };
+  }
 
-  const startOver = () => {
-    reset();
-    setStep(1);
-    setErrors({});
-    setUploadError(null);
-    setEnhanceError(null);
-    setZoom("fit");
-  };
+  const target = getOutputSize(size);
+  // Check the rounded output shape because that is the canvas the user downloads.
+  const mismatch = source && target &&
+    source.imageWidth * target.height !== source.imageHeight * target.width;
 
-  const heading = STEP_HEADINGS[step];
-  const zoomValue = zoom === "fit" ? 1 : zoom === "100" ? 1.8 : 3;
-  const meetsTarget =
-    !!project.actualOutputWidth &&
-    !!project.targetOutputWidth &&
-    project.actualOutputWidth >= project.targetOutputWidth &&
-    project.actualOutputHeight >= project.targetOutputHeight;
+  async function exportPng() {
+    const selection = revision.current;
+    releaseExport();
+    const started = performance.now();
+    setStats(null);
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const blob = await generatePrintPng(source.localPreviewUrl, {
+        ...target,
+        fitMode,
+        targetPpi: Number(size.targetPpi),
+      });
+      if (selection !== revision.current) return;
+      setStats({ width: target.width, height: target.height, bytes: blob.size, ms: performance.now() - started });
+      const url = URL.createObjectURL(blob);
+      exportUrl.current = url;
+      const filename = source.filename.replace(/\.[^.]+$/, "") || "image";
+      downloadBlobUrl(url, filename + "_largeprint.png");
+      exportTimer.current = setTimeout(releaseExport, 30_000);
+    } catch (error) {
+      if (selection === revision.current) {
+        releaseExport();
+        setDownloadError(error.message);
+      }
+    } finally {
+      if (selection === revision.current) setDownloading(false);
+    }
+  }
+
+  function updateSize(patch) {
+    setSize((current) => ({ ...current, ...patch }));
+    setDownloadError(null);
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <Header />
-
-      {processing ? (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-          <ProcessingProgress activeIndex={stageIndex} />
+      <Header onNewProject={clearImage} />
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+        <div>
+          <h1 className="font-heading text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
+            Prepare Your Image for Print
+          </h1>
+          <p className="mt-2 text-slate-500">Choose a PNG or JPEG. Standard Resize runs in this tab. AI Enhancement runs on this computer.</p>
         </div>
-      ) : (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-          {/* Stepper */}
-          <div className="max-w-3xl mx-auto mb-10">
-            <ProgressStepper current={step} />
-          </div>
 
-          <div className="max-w-5xl mx-auto">
-            <div className="mb-8">
-              <h1 className="font-heading text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-                {heading.title}
-              </h1>
-              <p className="mt-2 text-slate-500">{heading.sub}</p>
+        {source ? (
+          <>
+            <ImagePreview project={source} onReplace={clearImage} />
+            <div className="flex gap-2 rounded-xl bg-slate-100 p-1" role="group" aria-label="Processing mode">
+              {["Standard Resize", "AI Enhancement"].map((name, i) => (
+                <button key={name} aria-pressed={ai === Boolean(i)} onClick={() => setAi(Boolean(i))}
+                  className={"flex-1 rounded-lg py-3 font-semibold text-sm " + (ai === Boolean(i) ? "bg-white shadow-sm text-sky-700" : "text-slate-600")}>{name}</button>
+              ))}
             </div>
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+              <PrintSizeForm
+                units={UNITS}
+                width={size.printWidth}
+                height={size.printHeight}
+                unit={size.printUnit}
+                ppi={size.targetPpi}
+                onChange={updateSize}
+              />
+              <p className="mt-5 text-sm text-slate-600" aria-live="polite" data-testid="output-size">
+                {target ? (
+                  <>Output: <strong>{formatNumber(target.width)} × {formatNumber(target.height)} px</strong></>
+                ) : "Enter a width, height, and PPI that produce at least one pixel on each edge."}
+              </p>
+            </section>
 
-            {/* STEP 1 */}
-            {step === 1 && (
-              <div className="lp-fade-up">
-                {project.localPreviewUrl ? (
-                  <ImagePreview project={project} onReplace={() => update({ localPreviewUrl: null, uploadedImageUrl: null, filename: null })} />
-                ) : (
-                  <UploadZone onFile={handleFile} uploading={uploading} maxSizeMB={config.maxFileSizeMB} error={uploadError} />
+            {target && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-4">
+                <h2 className="font-heading text-lg font-semibold text-slate-900">Output Preview</h2>
+                {mismatch && (
+                  <fieldset className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-700">
+                    <legend className="mb-2">How should the image fit the print?</legend>
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="fit" checked={fitMode === "crop_fill"} onChange={() => { setFitMode("crop_fill"); setDownloadError(null); }} />
+                      Crop to fill
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="fit" checked={fitMode === "fit_entire"} onChange={() => { setFitMode("fit_entire"); setDownloadError(null); }} />
+                      Fit with white padding
+                    </label>
+                  </fieldset>
                 )}
-              </div>
-            )}
-
-            {/* STEP 2 */}
-            {step === 2 && (
-              <div className="lp-fade-up space-y-8">
-                <PrintTypeSelector types={config.printTypes} value={project.printType} onChange={(v) => update({ printType: v })} />
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-                  <PrintSizeForm
-                    units={config.units}
-                    width={project.printWidth}
-                    height={project.printHeight}
-                    unit={project.printUnit}
-                    onChange={update}
-                    errors={errors}
+                <div
+                  className="relative overflow-hidden bg-white ring-1 ring-slate-200 rounded"
+                  data-testid="composition-preview"
+                  style={{ width: "100%", maxWidth: Math.max(1, Math.min(720, (360 * target.width) / target.height)), aspectRatio: target.width + " / " + target.height }}
+                >
+                  <img
+                    src={source.localPreviewUrl}
+                    alt="Print composition preview"
+                    className="absolute inset-0 w-full h-full"
+                    style={{ objectFit: fitMode === "crop_fill" ? "cover" : "contain" }}
                   />
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-                  <ViewingDistanceSelector options={config.viewingDistances} value={project.viewingDistance} onChange={(v) => update({ viewingDistance: v })} />
-                </div>
-              </div>
+              </section>
             )}
 
-            {/* STEP 3 */}
-            {step === 3 && (
-              <div className="lp-fade-up rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-                {liveAnalysis ? (
-                  <ResolutionAnalysis
-                    project={analyzedProject}
-                    fitMode={project.fitMode}
-                    onFitMode={(v) => update({ fitMode: v })}
-                    onChangeSize={() => setStep(2)}
-                  />
-                ) : (
-                  <ErrorMessage title="Invalid print dimensions" message="Please go back and enter a valid print width and height." onRetry={goBack} />
-                )}
-              </div>
-            )}
-
-            {/* STEP 4 */}
-            {step === 4 && (
-              <div className="lp-fade-up space-y-6">
-                <EnhancementModeSelector modes={config.enhancementModes} value={project.enhancementMode} onChange={(v) => update({ enhancementMode: v })} />
-                {enhanceError && <ErrorMessage title="Enhancement failed" message={enhanceError} onRetry={runEnhance} />}
-                <Button
-                  onClick={runEnhance}
-                  className="w-full h-14 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-lg font-semibold"
-                  data-testid="enhance-cta"
-                >
-                  <Wand2 className="mr-2 h-5 w-5" />
-                  {liveAnalysis
-                    ? `Enhance to ${formatNumber(liveAnalysis.requiredPixelWidth)} × ${formatNumber(liveAnalysis.requiredPixelHeight)} px`
-                    : "Enhance for Print"}
-                </Button>
-              </div>
-            )}
-
-            {/* STEP 5 */}
-            {step === 5 && (
-              <div className="lp-fade-up space-y-6">
-                {/* Demo enhancement notice (mock only — disappears when real service is on) */}
-                {project.mock && (
-                  <div
-                    className="rounded-xl border border-amber-200 bg-amber-50/70 px-5 py-4 flex items-start gap-3"
-                    data-testid="demo-preview-notice"
-                  >
-                    <FlaskConical className="h-5 w-5 text-amber-500 mt-0.5 shrink-0" />
-                    <div>
-                      <div className="text-sm font-semibold text-amber-800">Demo Enhancement Preview</div>
-                      <p className="mt-0.5 text-sm text-amber-800/90">
-                        AI processing service is not connected yet. This preview demonstrates the enhancement workflow only.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Zoom controls */}
-                <div className="flex items-center justify-between flex-wrap gap-3">
-                  <div className="flex items-center gap-2 text-sm text-slate-500">
-                    <Maximize className="h-4 w-4" />
-                    Drag the slider to compare
-                  </div>
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1" data-testid="zoom-controls">
-                    {[
-                      { k: "fit", label: "Fit" },
-                      { k: "100", label: "100%" },
-                      { k: "200", label: "200%" },
-                    ].map((z) => (
-                      <button
-                        key={z.k}
-                        onClick={() => setZoom(z.k)}
-                        className={[
-                          "px-3 py-1.5 text-sm font-medium rounded-md transition-colors",
-                          zoom === z.k ? "bg-sky-600 text-white" : "text-slate-600 hover:bg-slate-100",
-                        ].join(" ")}
-                        data-testid={`zoom-${z.k}`}
-                      >
-                        {z.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <BeforeAfterSlider
-                  originalSrc={project.localPreviewUrl}
-                  enhancedSrc={project.enhancedPreviewUrl || project.localPreviewUrl}
-                  zoom={zoomValue}
-                />
-
-                {/* Results info */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4" data-testid="results-info">
-                  <ResultCell label="Original Resolution" value={`${formatNumber(project.imageWidth)} × ${formatNumber(project.imageHeight)} px`} />
-                  <ResultCell label="Target Output" value={`${formatNumber(project.targetOutputWidth)} × ${formatNumber(project.targetOutputHeight)} px`} accent />
-                  <ResultCell label={project.mock ? "Preview Resolution" : "Enhancement Output"} value={`${formatNumber(project.actualOutputWidth)} × ${formatNumber(project.actualOutputHeight)} px`} />
-                  <ResultCell label="Final Print Size" value={`${project.printWidth} × ${project.printHeight} ${unitLabel(project.printUnit)}`} />
-                  <ResultCell label="Target Print PPI" value={`${project.targetPPI} PPI`} />
-                  <ResultCell label="Enhancement Mode" value={project.enhancementMode === "ai_artwork" ? "AI Artwork" : "Print Accurate"} />
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                  <div className="lg:col-span-3">
-                    <PrintReadinessCard project={project} mock={project.mock} meetsTarget={meetsTarget} />
-                  </div>
-                  <div className="lg:col-span-2">
-                    <DownloadPanel onDownload={handleDownload} downloading={downloading} error={downloadError} />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Navigation */}
-            {step < 4 && (
-              <div className="mt-10 flex items-center justify-between">
-                <Button
-                  variant="ghost"
-                  onClick={step === 1 ? () => navigate("/") : goBack}
-                  className="text-slate-600 hover:text-slate-900"
-                  data-testid="nav-back"
-                >
-                  <ArrowLeft className="mr-1.5 h-4 w-4" />
-                  {step === 1 ? "Home" : "Back"}
-                </Button>
-                <Button
-                  onClick={goNext}
-                  disabled={step === 1 && !project.uploadedImageUrl}
-                  className="h-11 px-6 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium disabled:opacity-40"
-                  data-testid="nav-continue"
-                >
-                  Continue
-                  <ArrowRight className="ml-1.5 h-4 w-4" />
-                </Button>
-              </div>
-            )}
-
-            {step === 4 && (
-              <div className="mt-6">
-                <Button variant="ghost" onClick={goBack} className="text-slate-600 hover:text-slate-900" data-testid="nav-back">
-                  <ArrowLeft className="mr-1.5 h-4 w-4" />
-                  Back
-                </Button>
-              </div>
-            )}
-
-            {step === 5 && (
-              <div className="mt-8 flex justify-center">
-                <Button variant="outline" onClick={startOver} className="rounded-lg border-slate-300 text-slate-700 hover:bg-slate-50" data-testid="start-over-btn">
-                  Prepare Another Image
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+            {ai && <Comparison source={source} target={target} fitMode={fitMode} ppi={size.targetPpi} />}
+            {!ai && stats && <p role="status" className="text-sm text-slate-600">Last standard export · {stats.width} × {stats.height} px · {formatBytes(stats.bytes)} · {Math.round(stats.ms)} ms</p>}
+            {!ai && target && <DownloadPanel onDownload={exportPng} downloading={downloading} error={downloadError} />}
+          </>
+        ) : (
+          <UploadZone onFile={selectImage} uploading={loading} error={inputError} />
+        )}
+      </main>
     </div>
   );
 }
 
-const ResultCell = ({ label, value, accent }) => (
-  <div className="rounded-xl border border-slate-200 bg-white p-4">
-    <div className="text-[11px] font-mono uppercase tracking-widest text-slate-400">{label}</div>
-    <div className={`mt-1 text-base font-mono font-bold ${accent ? "text-sky-700" : "text-slate-900"}`}>{value}</div>
-  </div>
-);
+function getOutputSize({ printWidth, printHeight, printUnit, targetPpi }) {
+  const width = Math.round(Number(printWidth) * INCHES[printUnit] * Number(targetPpi));
+  const height = Math.round(Number(printHeight) * INCHES[printUnit] * Number(targetPpi));
+  if (Number(targetPpi) <= 0 || width < 1 || height < 1 ||
+      !Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return null;
+  return { width, height };
+}

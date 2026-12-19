@@ -1,8 +1,6 @@
 import React from "react";
-import { Download, Lock } from "lucide-react";
+import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-const FUTURE_FORMATS = ["TIFF", "JPEG", "PDF", "CMYK", "ICC Profile"];
 
 export const DownloadPanel = ({ onDownload, downloading, error }) => {
   return (
@@ -28,20 +26,6 @@ export const DownloadPanel = ({ onDownload, downloading, error }) => {
         </p>
       )}
 
-      <div className="mt-6">
-        <div className="text-xs font-mono uppercase tracking-widest text-slate-400">Coming soon</div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {FUTURE_FORMATS.map((f) => (
-            <span
-              key={f}
-              className="inline-flex items-center gap-1 text-xs text-slate-400 bg-slate-50 border border-slate-200 rounded-md px-2 py-1"
-            >
-              <Lock className="h-3 w-3" />
-              {f}
-            </span>
-          ))}
-        </div>
-      </div>
     </div>
   );
 };

@@ -4,7 +4,7 @@ import {
   ArrowRight,
   UploadCloud,
   Ruler,
-  Wand2,
+  Download,
   Building2,
   Flag,
   Image as ImageIcon,
@@ -27,23 +27,23 @@ const USE_CASES = [
 ];
 
 const STEPS = [
-  { icon: UploadCloud, n: "1", title: "Upload", desc: "Upload your image or artwork." },
-  { icon: Ruler, n: "2", title: "Set Print Size", desc: "Tell us how large you want to print it." },
-  { icon: Wand2, n: "3", title: "Enhance", desc: "Prepare the image for large-format printing." },
+  { icon: UploadCloud, n: "1", title: "Choose an Image", desc: "Select a PNG or JPEG from your device." },
+  { icon: Ruler, n: "2", title: "Set Print Size", desc: "Enter your finished dimensions and target PPI." },
+  { icon: Download, n: "3", title: "Preview and Download", desc: "Check the fit and export a PNG." },
 ];
 
 const FAQ = [
   {
     q: "How much resolution do I really need?",
-    a: "It depends on the final print size and how close viewers will stand. A billboard viewed from far away needs far fewer pixels-per-inch than a poster viewed up close. LargePrint AI calculates a recommended target for you.",
+    a: "It depends on the final print size and how close viewers will stand. A billboard viewed from far away needs far fewer pixels-per-inch than a poster viewed up close. Enter your target PPI to calculate the exact output pixel dimensions.",
   },
   {
-    q: "What does the enhancement do?",
-    a: "It prepares your image for the required print resolution while preserving the original composition. It cannot invent detail that was never in the source — a higher-resolution original always prints better.",
+    q: "What does resizing do?",
+    a: "The browser resizes your image without stretching it. Choose a centered crop or white padding when the print shape differs from the source.",
   },
   {
     q: "Which files are supported?",
-    a: "JPG, JPEG, PNG and WEBP for this version. TIFF, PDF and CMYK output are on the roadmap.",
+    a: "Choose a PNG or JPEG. Downloads are PNG files.",
   },
 ];
 
@@ -70,9 +70,8 @@ export default function LandingPage() {
                 Make Any Image Ready for Large-Format Printing
               </h1>
               <p className="mt-6 text-lg text-slate-600 leading-relaxed max-w-xl">
-                Upload your photo, artwork, or AI-generated image. Enter your desired print size and
-                LargePrint AI calculates the resolution you need and prepares your image for banners,
-                billboards, posters, signs, and displays.
+                Choose a photo or artwork, set the finished print size and PPI, and download a PNG.
+                Your image stays on your computer.
               </p>
               <div className="mt-8 flex flex-col sm:flex-row gap-3">
                 <Button
@@ -81,7 +80,7 @@ export default function LandingPage() {
                   data-testid="hero-upload-cta"
                 >
                   <UploadCloud className="mr-2 h-5 w-5" />
-                  Upload Image
+                  Choose Image
                 </Button>
                 <Button
                   variant="outline"
@@ -184,14 +183,14 @@ export default function LandingPage() {
 
         <div className="mt-12 rounded-2xl bg-slate-900 p-10 text-center">
           <h3 className="font-heading text-2xl sm:text-3xl font-semibold text-white">Ready to prepare your image?</h3>
-          <p className="mt-3 text-slate-300">Upload an image and see your resolution requirements in seconds.</p>
+          <p className="mt-3 text-slate-300">Choose an image to calculate your output dimensions and preview the fit.</p>
           <Button
             onClick={() => navigate("/app")}
             className="mt-6 h-12 px-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-base font-semibold"
             data-testid="footer-cta"
           >
             <UploadCloud className="mr-2 h-5 w-5" />
-            Upload Image
+            Choose Image
           </Button>
         </div>
       </section>
