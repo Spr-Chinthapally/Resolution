@@ -1,3 +1,4 @@
+import ModelLab from "@/components/ModelLab";
 import Comparison from "@/components/Comparison";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Header } from "@/components/Header";
@@ -9,17 +10,18 @@ import { generatePrintPng, downloadBlobUrl, openImage } from "@/utils/image";
 import { formatNumber, formatBytes } from "@/utils/format";
 
 const DEFAULT_SIZE = { printWidth: "", printHeight: "", printUnit: "ft", targetPpi: "" };
-const INCHES = { in: 1, ft: 12, cm: 1 / 2.54, m: 100 / 2.54 };
+const INCHES = { in: 1, ft: 12, cm: 1 / 2.54, mm: 1 / 25.4, m: 100 / 2.54 };
 const UNITS = [
   { value: "in", label: "Inches" },
   { value: "ft", label: "Feet" },
   { value: "cm", label: "Centimeters" },
+  { value: "mm", label: "Millimeters" },
   { value: "m", label: "Meters" },
 ];
 
 export default function WorkflowPage() {
   const [stats, setStats] = useState(null);
-  const [ai, setAi] = useState(false);
+  const [mode, setMode] = useState(0);
   const [source, setSource] = useState(null);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [fitMode, setFitMode] = useState("fit_entire");
@@ -139,9 +141,9 @@ export default function WorkflowPage() {
           <>
             <ImagePreview project={source} onReplace={clearImage} />
             <div className="flex gap-2 rounded-xl bg-slate-100 p-1" role="group" aria-label="Processing mode">
-              {["Standard Resize", "AI Enhancement"].map((name, i) => (
-                <button key={name} aria-pressed={ai === Boolean(i)} onClick={() => setAi(Boolean(i))}
-                  className={"flex-1 rounded-lg py-3 font-semibold text-sm " + (ai === Boolean(i) ? "bg-white shadow-sm text-sky-700" : "text-slate-600")}>{name}</button>
+              {["Standard Resize", "AI Enhancement", "Model Lab"].map((name, i) => (
+                <button key={name} aria-pressed={mode === i} onClick={() => setMode(i)}
+                  className={"flex-1 rounded-lg py-3 font-semibold text-sm " + (mode === i ? "bg-white shadow-sm text-sky-700" : "text-slate-600")}>{name}</button>
               ))}
             </div>
             <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
@@ -191,9 +193,10 @@ export default function WorkflowPage() {
               </section>
             )}
 
-            {ai && <Comparison source={source} target={target} fitMode={fitMode} ppi={size.targetPpi} />}
-            {!ai && stats && <p role="status" className="text-sm text-slate-600">Last standard export · {stats.width} × {stats.height} px · {formatBytes(stats.bytes)} · {Math.round(stats.ms)} ms</p>}
-            {!ai && target && <DownloadPanel onDownload={exportPng} downloading={downloading} error={downloadError} />}
+            {mode === 2 && <ModelLab source={source} size={size} target={target} fitMode={fitMode} />}
+            {mode === 1 && <Comparison source={source} target={target} fitMode={fitMode} ppi={size.targetPpi} />}
+            {mode === 0 && stats && <p role="status" className="text-sm text-slate-600">Last standard export · {stats.width} × {stats.height} px · {formatBytes(stats.bytes)} · {Math.round(stats.ms)} ms</p>}
+            {mode === 0 && target && <DownloadPanel onDownload={exportPng} downloading={downloading} error={downloadError} />}
           </>
         ) : (
           <UploadZone onFile={selectImage} uploading={loading} error={inputError} />

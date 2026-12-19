@@ -28,7 +28,7 @@ try:
         children.append(subprocess.Popen([python, "main.py", "--cpu", "--offline", "--cache-none",
             "--listen", "127.0.0.1", "--port", "8188", "--database-url", "sqlite:///:memory:",
             "--disable-auto-launch"], cwd=comfy))
-    url = "http://127.0.0.1:3002/app"
+    url = "http://127.0.0.1:3003/app"
     if not ready(url):
         children.append(subprocess.Popen([python, "resolution_local.py"], cwd=root))
     while not ready(url) or not ready("http://127.0.0.1:8188/system_stats"):

@@ -1,0 +1,7 @@
+case,model,seconds,peak_worker_MiB,PSNR_dB,RGB_MAE,png_bytes
+lake,pillow,0.002,303,26.29,5.46,31880
+lake,net,7.681,461,26.72,5.81,30739
+lake,light,0.717,444,25.19,7.02,54566
+lake,comfy,0.818,854,24.37,7.9,42478
+lake,vulkan,10.137,1587,24.29,8.38,53043
+lake,gan,6.956,476,24.2,8.57,53349
