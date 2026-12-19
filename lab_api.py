@@ -10,6 +10,7 @@ import traceback
 from urllib.parse import urlsplit,parse_qs
 from print_stream import decode,dimensions,write_print,Image
 from inference import run,MODELS
+from fidelity import preserve
 
 slot=threading.Lock()
 files={}
@@ -88,6 +89,8 @@ def process(handler,length):
             image,backend=source,'Original pixels'
         else:
             image,backend=run(source,name,float(args.get('dni','.3')))
+        if name not in ('pillow','original'):
+            image=preserve(source,image)
         info=dict(native=image.size,backend=backend,size=size,ppi=ppi)
         if preview:
             out=io.BytesIO()

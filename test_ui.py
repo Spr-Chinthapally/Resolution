@@ -11,7 +11,7 @@ with sync_playwright() as pw:
     buf=io.BytesIO()
     Image.open(Path(sys.prefix)/'Lib/site-packages/skimage/data/astronaut.png').crop((160,30,288,158)).save(buf,'PNG')
     page.locator('input[type=file]').set_input_files(dict(name='portrait.png',mimeType='image/png',buffer=buf.getvalue()))
-    page.get_by_text('Model Lab',exact=True).click()
+    page.get_by_text('Photo Print',exact=True).click()
     page.locator('#print-width').fill('30')
     page.locator('#print-height').fill('10')
     page.locator('#target-ppi').fill('150')
@@ -22,12 +22,15 @@ with sync_playwright() as pw:
     page.locator('#print-height').fill('127')
     page.locator('#target-ppi').fill('75')
     page.get_by_text('Crop to fill',exact=True).click()
-    page.get_by_text('Compare all models').click()
+    page.get_by_role('button',name='Compare finishes').click()
     page.locator("a[download]").nth(5).wait_for(timeout=360000)
+    text = page.locator('body').inner_text().lower()
+    assert not any(t in text for t in ['comfy','pillow','esrgan','esrnet','model','vulkan','pytorch','cpu'])
+    assert page.locator('select').last.input_value()=='pillow'
     print("Six previews loaded",flush=True)
     assert page.locator('a[download]').count()==6
     page.locator('input[type=range]').last.fill('3')
-    assert page.locator('img[alt="Pillow Lanczos"]').evaluate("el=>el.style.transform")=='scale(3)'
+    assert page.locator('img[alt="Natural"]').evaluate("el=>el.style.transform")=='scale(3)'
     page.locator('select').last.select_option('light')
     page.get_by_text('Prepare print PNG').click()
     link=page.locator('a[href^="/download/"]')

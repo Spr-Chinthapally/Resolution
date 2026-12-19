@@ -21,7 +21,7 @@ const UNITS = [
 
 export default function WorkflowPage() {
   const [stats, setStats] = useState(null);
-  const [mode, setMode] = useState(0);
+  const [mode, setMode] = useState(2);
   const [source, setSource] = useState(null);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [fitMode, setFitMode] = useState("fit_entire");
@@ -52,6 +52,7 @@ export default function WorkflowPage() {
   function clearImage() {
     releaseImage();
     setStats(null);
+    setMode(2);
     setSource(null);
     setSize(DEFAULT_SIZE);
     setFitMode("fit_entire");
@@ -134,14 +135,14 @@ export default function WorkflowPage() {
           <h1 className="font-heading text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
             Prepare Your Image for Print
           </h1>
-          <p className="mt-2 text-slate-500">Choose a PNG or JPEG. Standard Resize runs in this tab. AI Enhancement runs on this computer.</p>
+          <p className="mt-2 text-slate-500">Choose a PNG or JPEG. For portraits, start with Natural to keep the original look.</p>
         </div>
 
         {source ? (
           <>
             <ImagePreview project={source} onReplace={clearImage} />
             <div className="flex gap-2 rounded-xl bg-slate-100 p-1" role="group" aria-label="Processing mode">
-              {["Standard Resize", "AI Enhancement", "Model Lab"].map((name, i) => (
+              {["Standard Resize", "Enhance", "Photo Print"].map((name, i) => (
                 <button key={name} aria-pressed={mode === i} onClick={() => setMode(i)}
                   className={"flex-1 rounded-lg py-3 font-semibold text-sm " + (mode === i ? "bg-white shadow-sm text-sky-700" : "text-slate-600")}>{name}</button>
               ))}

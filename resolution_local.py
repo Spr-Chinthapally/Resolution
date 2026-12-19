@@ -1,7 +1,7 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from http.client import HTTPConnection
+from fidelity import enlarge
 
 import lab_api
 
@@ -30,20 +30,16 @@ class Frontend(SimpleHTTPRequestHandler):
             return self.send_error(413)
         if self.path.startswith("/lab/"):
             return lab_api.process(self, int(length))
-        conn = HTTPConnection("127.0.0.1", 8188, timeout=630)
+        if not lab_api.slot.acquire(False):
+            return lab_api.reply(self,409,b"Busy")
         try:
-            conn.request("POST", self.path, self.rfile.read(int(length)), {"X-Resolution": "local"})
-            response = conn.getresponse()
-            status, body = response.status, response.read()
-        except OSError:
-            status, body = 503, b"Cannot reach ComfyUI on port 8188."
+            data = self.rfile.read(int(length))
+            body = enlarge(data, int(self.path[-1]))
+            lab_api.reply(self,200,body,'image/png')
+        except (OSError, ValueError, RuntimeError):
+            lab_api.reply(self,400,b"Unable to enhance this photo.")
         finally:
-            conn.close()
-        self.send_response(status)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Type", "image/png" if status == 200 else "text/plain")
-        self.end_headers()
-        self.wfile.write(body)
+            lab_api.slot.release()
+
 
 ThreadingHTTPServer(("127.0.0.1", 3003), Frontend).serve_forever()
-
