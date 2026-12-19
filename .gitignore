@@ -122,3 +122,18 @@ private_images/
 *.svg
 *.psd
 *.pdf
+
+# Local inference weights, scratch files and alternate frontend builds
+*.pth
+*.pt
+*.onnx
+*.safetensors
+*.ckpt
+*.bin
+models/
+weights/
+*.tmp
+*.log
+tmp/
+temp/
+frontend/build-*/
